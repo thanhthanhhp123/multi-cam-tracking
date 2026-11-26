@@ -1,0 +1,91 @@
+# 2026-11-26 — Số và ảnh cho slide bảo vệ: LOSO sau sửa lỗi, hai baseline của tài liệu, demo
+
+- **Mốc:** M6 → chuẩn bị bảo vệ | **Máy:** máy dev (macOS, venv 3.10 `mct-test`, `mct-eval` + TrackEval) | **Thời lượng:** ~1 ngày
+
+## Mục tiêu phiên
+
+GVHD muốn slide có động cơ, thiết lập, dữ liệu, model, đóng góp, demo ca đúng/sai cụ thể, và **so sánh với
+phương pháp của người khác**. Việc cần làm:
+1. Chạy lại LOSO 8 buổi s2 sau 5 sửa lỗi M4 (`2ebaf65`).
+2. Cài hai baseline liên kết của tài liệu, chạy trên cùng tracklet và embedding.
+3. Lập bảng 4 dòng và chạy nhóm giữ riêng một lần.
+4. Vẽ ảnh demo bằng Global ID của engine, có làm mờ mặt.
+5. Làm deck tiếng Anh theo template PHENIKAA.
+
+## Đã làm
+
+- **Việc 1:** chạy LOSO từ worktree đóng băng ở `2ebaf65` (`data/lab/s47/loso_sys.sh`). Kết quả trùng phiên
+  46 từng trường. Giải thích nằm ở `docs/report/defense_numbers.md`; điểm chính là đường sửa #2 có 29 lần có
+  cơ hội nhưng 0 lần ghép thật trên s2.
+- **Việc 2:**
+  - Thêm `src/mct/baselines.py` với hai lớp `OnlineAppearance` (Gaikwad & Karmakar, baseline của Specker &
+    Beyerer 2022) và `OfflineHAC` (Szűcs et al. 2023, `regob/vehicle_mtmc`).
+  - `mct/__main__.py`: `build_engine` đổi associator khi config có khối `baseline:`, và `Engine.finish()` gọi
+    `finalize()` nếu associator có hàm đó.
+  - `eval/loso_eval.py` thêm cờ `--no-ttid-limit` cho baseline offline.
+  - Test mới: `tests/test_baselines.py` (5 test) và 1 test trong `tests/test_loso_eval.py`.
+  - Đã commit ở `b019bbd`.
+- **Việc 3:**
+  - Chạy LOSO cho hai baseline: online chọn ngưỡng 0.45 ở cả 8 fold, offline chọn 0.35 ở cả 8 fold.
+  - Trần LC cho s2 tính bằng `data/lab/s46/ceiling/ceiling.py`.
+  - Nhóm giữ riêng chạy **một lần** cho cả 4 dòng bằng `data/lab/s47/heldout47.py`. Đây là **lần nhìn thứ 7**.
+- **Việc 4:**
+  - Viết `data/lab/report_media/2026-11-26/render_engine.py`. Công cụ vẽ ID tra từ SQLite của engine, làm mờ
+    đầu theo hộp GT và hộp của cả 3 lần chạy, và có `--extra` để làm mờ người ở xa mà detector bỏ sót.
+  - Đã vẽ 6 ảnh: `ok_overlap`, `ok_non_overlap`, `ok_return`, `fail_provisional`, `fail_crowd`,
+    `fail_samecolor`. Mỗi ảnh được kiểm bằng mắt, có phóng to vùng hành lang xa.
+  - Cost của từng ca lấy bằng cách phát lại engine (`replay_case.py`, ở scratchpad, không commit).
+- **Deck:**
+  - Script `data/lab/report_media/2026-11-26/build_deck.py`, mọi số đọc từ `numbers.json`.
+  - Kết quả `defense_en.pptx`, 23 slide.
+  - Quick Look treo khi render trên máy này, nên chưa xem trước được hết các slide.
+- Ảnh, deck và script dưới `data/` không vào git (đúng quy tắc quyền riêng tư). Số liệu đã chép vào
+  `docs/report/defense_numbers.md`.
+
+## Quyết định kỹ thuật
+
+- **Baseline chỉ thay bước liên kết.** Tracklet builder, lọc vùng sàn, OSNet, SQLite và chuỗi chấm giữ
+  nguyên. Nhờ vậy chênh lệch giữa các dòng chỉ đến từ thuật toán liên kết.
+  - Loại phương án chạy code gốc của tác giả trên đầu vào khác: chênh lệch khi đó lẫn cả detector/tracker.
+- **Hai chỗ lệch khỏi bản gốc** (ghi trong docstring):
+  - online xét cả track đang hoạt động ở camera KHÁC. Nếu chỉ xét track đang ngủ, mọi bàn giao chồng lấn
+    đều hỏng, tức là cách đọc này rộng tay với baseline.
+  - offline cho phép nhiều tracklet cùng camera trong một cụm nếu không trùng thời gian. Lý do: người quay
+    lại được, còn xe trong bài gốc thì không.
+  - Đặc trưng tracklet là trung bình thường, vì engine không giữ diện tích hộp theo từng embedding.
+- **Ngưỡng baseline chọn bằng cùng LOSO, cùng lưới.** Offline bỏ điều kiện p95 < 1 s vì nó không có ID trong
+  thời gian thực.
+- **Offline gom cụm không phải đối thủ cùng điều kiện.** Nó là tham chiếu cho chế độ trễ (xem lại cả buổi).
+  Đề tài yêu cầu ID trong < 1 s, nên so sánh cùng điều kiện là với baseline online.
+- **`configs/lab/lab.mct.yaml` giữ nguyên**, vì LOSO sau sửa lỗi chọn y hệt phiên 46.
+
+## Số liệu đo được
+
+Cấu hình: fixture pipeline thật phiên 42 (RTX A4000, YOLO11s 640, NvDCF, OSNet x1_0 MSMT17, 3 luồng 1080p,
+3 lần chạy mỗi buổi); chấm nghiêm; bảng đầy đủ ở `docs/report/defense_numbers.md`.
+
+| | HOTA s2 LOSO | bàn giao s2 | HOTA giữ riêng | bàn giao giữ riêng | p95 tới ID |
+|---|---|---|---|---|---|
+| online chỉ ngoại hình | 63.9 | 59% [52–65] | 45.6 | 30% [25–36] | 679 ms |
+| offline gom cụm | 81.2 | 89% [85–92] | 70.9 | 70% [64–75] | – (sau khi hết buổi) |
+| **hệ thống** | **79.5** | **82% [77–86]** | **61.2** | **57% [50–63]** | 679 ms |
+| trần LC | 82.5 | 95% [92–97] | 75.2 | 75% [69–80] | – |
+
+Nhận xét:
+- Dòng hệ thống ở nhóm giữ riêng trùng phiên 46 (61.2 / 67.2 / 57%).
+- Bàn giao không chồng lấn ở nhóm giữ riêng là 33% (12/36), đã chẩn đoán:
+  - s3_1: hai người vào cam03 cùng lúc;
+  - s4_1: cùng áo xanh. Cosine OSNet giữa hai người là 0.84, so với 0.67 ở s2; cùng người là 0.96.
+- Test: 946 passed, 5 skipped (Python 3.10). `ruff check` và `ruff format --check` sạch.
+
+## Vướng mắc / chưa xong
+
+- Tên sinh viên và tên GVHD trên slide 1 còn TBD, cần người dùng điền vào `numbers.json`.
+- Chưa xem trước được toàn bộ deck vì Quick Look treo; cần mở bằng PowerPoint để kiểm bố cục.
+- Nhóm giữ riêng đã nhìn 7 lần. Mọi cải tiến tiếp theo cần **buổi quay mới** để có số không thiên lệch.
+- Đề bài gợi ý khung 395 của s3_1 cho ca cảnh đông, nhưng ở khung đó engine đúng hết. Ảnh lỗi dùng khung 800.
+
+## Bước tiếp theo
+
+- Mở `defense_en.pptx` trong PowerPoint, kiểm bố cục slide 9–10 (bảng 4 dòng) và 13–18 (demo). Điền tên.
+- Nếu GVHD hỏi vì sao offline cao hơn: nhắc tới yêu cầu < 1 s và trần LC.
