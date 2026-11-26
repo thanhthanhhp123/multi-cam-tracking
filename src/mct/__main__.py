@@ -68,6 +68,7 @@ from common.latency import (
 from common.latency import now_ms as wall_clock_ms
 from common.logging import get_logger
 from common.schema import FrameMessage, GlobalUpdate, read_jsonl
+from mct import baselines
 from mct.associator import Assignment, Associator
 from mct.homography import HomographyMapper
 from mct.roi import RoiFilter
@@ -230,6 +231,13 @@ class Engine:
         """Hết luồng: đóng mọi tracklet còn mở rồi chạy vòng gán cuối."""
         now_ms = self.builder.latest_ts_ms
         updates = self._run_window(now_ms, extra=self.builder.flush(), force=True)
+        finalize = getattr(self.associator, "finalize", None)
+        if finalize is not None:  # offline baseline (mct.baselines): decides only now
+            results = finalize()
+            if self.store is not None:
+                self.store.record_many(results, now_ms=now_ms)
+            updates.extend(self._to_update(r) for r in results)
+            self.n_updates += len(results)
         if self.store is not None:
             self.store.flush()
         return updates
@@ -440,7 +448,13 @@ def build_engine(
             ", ".join(f"{c} {r.to_mapping()}" for c, r in sorted(roi_filter.rois.items())),
         )
 
-    associator = Associator.from_mapping(config, topology=topology, ground_mapper=mapper)
+    if config.get("baseline"):
+        # Literature baseline in place of the engine's association (mct.baselines); the
+        # tracklets, ROI filter and store are unchanged, so only the association differs.
+        associator = baselines.from_mapping(config["baseline"], topology=topology)
+        log.info("Baseline liên kết: %s", config["baseline"])
+    else:
+        associator = Associator.from_mapping(config, topology=topology, ground_mapper=mapper)
     store_config = StoreConfig.from_mapping(config)
     if db_path:
         store_config.db_path = db_path

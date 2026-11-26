@@ -150,3 +150,9 @@ def test_evaluate_chon_ung_vien_khong_nhin_buoi_test():
     for _, train, test in runner.fits:
         assert test not in train
         assert len(train) == (3 if test is None else 2)
+
+
+def test_select_bo_dieu_kien_do_tre_cho_baseline_offline():
+    scores = {"a": {"hota": 70.0, "ttid_p95": 500.0}, "b": {"hota": 80.0, "ttid_p95": float("inf")}}
+    assert select(scores) == "a"
+    assert select(scores, None) == "b"

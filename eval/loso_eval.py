@@ -117,12 +117,15 @@ def parse_candidate(text: str) -> tuple[str, Candidate]:
     return step, Candidate(name, fit, overrides)
 
 
-def select(scores: dict[str, dict[str, float]], limit_ms: float = TTID_LIMIT_MS) -> str:
+def select(scores: dict[str, dict[str, float]], limit_ms: float | None = TTID_LIMIT_MS) -> str:
     """Rule of session 43: best mean HOTA among candidates with time-to-Global-ID p95 < 1 s.
 
     `scores` keeps the order the candidates were declared in; ties go to the earlier one.
+    `limit_ms=None` drops the latency condition (offline baseline: no ID before the end).
     """
-    allowed = {name: s for name, s in scores.items() if s["ttid_p95"] < limit_ms}
+    allowed = {
+        name: s for name, s in scores.items() if limit_ms is None or s["ttid_p95"] < limit_ms
+    }
     if not allowed:
         raise ValueError(f"không ứng viên nào có thời gian tới Global ID p95 < {limit_ms:.0f} ms")
     return max(allowed, key=lambda name: allowed[name]["hota"])
@@ -352,7 +355,14 @@ def _strict_patch(run_dir: Path, runs: list[str]) -> int:
     )
 
 
-def evaluate(runner: Runner, steps: list[Step], sessions: list[str], *, final: bool) -> dict:
+def evaluate(
+    runner: Runner,
+    steps: list[Step],
+    sessions: list[str],
+    *,
+    final: bool,
+    limit_ms: float | None = TTID_LIMIT_MS,
+) -> dict:
     """Run the whole protocol; returns {rows, chosen, folds, final}."""
     folds: list[str | None] = [*sessions, *([None] if final else [])]
     plan: dict[tuple[str, str], dict[str, str]] = {}  # (step, fold) -> {candidate: config key}
@@ -391,7 +401,7 @@ def evaluate(runner: Runner, steps: list[Step], sessions: list[str], *, final: b
         for test in folds:
             keys = plan[(step.name, test or ALL)]
             scores = train_scores(keys, [s for s in sessions if s != test])
-            pick = select(scores)
+            pick = select(scores, limit_ms)
             detail[f"{step.name}/{test or ALL}"] = {"train": scores, "chosen": pick}
             if test is None:
                 final_pick[step.name] = {
@@ -427,6 +437,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--trackeval-path", type=Path, default=None)
     p.add_argument("--fps", type=float, default=25.0)
     p.add_argument("--jobs", type=int, default=3)
+    p.add_argument(
+        "--no-ttid-limit",
+        action="store_true",
+        help="chọn theo HOTA, bỏ điều kiện p95 < 1 s (baseline offline, mct.baselines)",
+    )
     p.add_argument("--keep-runs", action="store_true", help="giữ SQLite/TrackEval của từng lượt")
     args = p.parse_args(argv)
 
@@ -442,7 +457,13 @@ def main(argv: list[str] | None = None) -> int:
         for name, components in args.step
     ]
 
-    result = evaluate(Runner(args), steps, sessions, final=args.final_dir is not None)
+    result = evaluate(
+        Runner(args),
+        steps,
+        sessions,
+        final=args.final_dir is not None,
+        limit_ms=None if args.no_ttid_limit else TTID_LIMIT_MS,
+    )
     table = format_table(result["rows"], result["chosen"])
     args.work_dir.mkdir(parents=True, exist_ok=True)
     (args.work_dir / "loso.md").write_text(table + "\n", encoding="utf-8")
