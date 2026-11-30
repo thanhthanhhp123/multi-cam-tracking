@@ -89,3 +89,20 @@ Nhận xét:
 
 - Mở `defense_en.pptx` trong PowerPoint, kiểm bố cục slide 9–10 (bảng 4 dòng) và 13–18 (demo). Điền tên.
 - Nếu GVHD hỏi vì sao offline cao hơn: nhắc tới yêu cầu < 1 s và trần LC.
+
+## Bổ sung 2026-11-30 — ảnh minh hoạ cho slide
+
+- Vẽ lại các sơ đồ Graphviz bằng ChatGPT (gói Free, Claude in Chrome điều khiển; chỉ gửi prompt chữ,
+  không gửi ảnh quay thật). Kết quả: 10 ảnh 1672×941 ở `docs/figures/ai/`:
+  - `pipeline`, `architecture`, `association`, `camera_layout`, `data_workflow`, `eval_protocol`;
+  - 4 kịch bản `s1` … `s4`.
+- `association` có đủ ba cải tiến phiên 45–46 mà `03-association-algorithm` cũ thiếu: ID tạm + xét lại 50 khung,
+  cửa sổ transit mềm, điểm chân ước từ đầu.
+- Đã kiểm từng chữ/số so với repo. Một chỗ lệch nhỏ: `eval_protocol` ghi nhóm giữ riêng là "S1, S3, S3, S4"
+  (thật ra là s1_1, s3_1, s3_2, s4_1); slide ghi rõ ở phụ đề.
+- Ảnh AI chỉ dùng cho slide; báo cáo viết vẫn dùng sơ đồ Graphviz (tái tạo được từ `.dot`).
+- Deck `defense_en.pptx` lên 27 slide:
+  - thay ảnh ở Motivation, Architecture, Contribution;
+  - thêm slide pipeline, kịch bản 2×2, quy trình dữ liệu, giao thức đánh giá.
+- Cạm bẫy: Chrome bật "hỏi nơi lưu mỗi tệp" thì mọi lệnh tải (kể cả nút Download của ChatGPT) mở hộp thoại
+  Save mà tác tử không bấm được; trang chatgpt.com chặn `fetch` tới 127.0.0.1 nên không gửi thẳng về máy được.
