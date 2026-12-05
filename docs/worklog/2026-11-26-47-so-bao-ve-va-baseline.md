@@ -106,3 +106,18 @@ Nhận xét:
   - thêm slide pipeline, kịch bản 2×2, quy trình dữ liệu, giao thức đánh giá.
 - Cạm bẫy: Chrome bật "hỏi nơi lưu mỗi tệp" thì mọi lệnh tải (kể cả nút Download của ChatGPT) mở hộp thoại
   Save mà tác tử không bấm được; trang chatgpt.com chặn `fetch` tới 127.0.0.1 nên không gửi thẳng về máy được.
+
+## Bổ sung 2026-12-05 — sơ đồ luồng vẽ bằng shape PowerPoint
+
+- GVHD góp ý: sơ đồ pipeline nên vẽ bằng khối trong PowerPoint, không dùng ảnh AI.
+- `build_deck.py` vẽ lại 5 sơ đồ bằng shape gốc, sửa được trực tiếp trong PowerPoint: pipeline, kiến trúc,
+  thuật toán liên kết, quy trình dữ liệu, giao thức đánh giá. Tham số đối chiếu với `configs/lab/lab.mct.yaml`
+  (`min_frames` 5, `homography_weight` 0.2, `max_ground_dist_m` 3.0, `revise_after_frames` 50).
+- Giao thức đánh giá giờ ghi đúng tên buổi (s2_1 … s2_3b; giữ riêng s1_1, s3_1, s3_2, s4_1). Lỗi "S1, S3, S3, S4"
+  của ảnh AI không còn.
+- Ảnh AI chỉ còn dùng cho bố trí camera và 4 kịch bản S1–S4 (hình minh hoạ, không phải sơ đồ luồng).
+- Tiêu đề slide tự co cỡ chữ (28 → tối thiểu 18) để vừa một dòng; khung tiêu đề của template chỉ rộng 8.06M EMU.
+- Video demo `data/lab/report_media/2026-11-26/demo_s2_1.mp4` (88 s, s2_1 r1, 3 camera + bảng Global ID), dựng bằng
+  `render_video.py` cùng thư mục (không vào git). Làm mờ: vùng đầu theo hộp GT nội suy + hộp detector r1..r3,
+  khối pixel tỉ lệ cỡ hộp; cả hộp khi chạm mép khung; đệm 15 khung trước/sau mỗi track (người ló vào từ mép trước
+  khi detector bắt được); vùng cố định ở cuối 3 hành lang. Bản cuối (thêm vùng cố định) chưa được kiểm bằng mắt.
