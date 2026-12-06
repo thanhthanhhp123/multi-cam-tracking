@@ -121,3 +121,21 @@ Nhận xét:
   `render_video.py` cùng thư mục (không vào git). Làm mờ: vùng đầu theo hộp GT nội suy + hộp detector r1..r3,
   khối pixel tỉ lệ cỡ hộp; cả hộp khi chạm mép khung; đệm 15 khung trước/sau mỗi track (người ló vào từ mép trước
   khi detector bắt được); vùng cố định ở cuối 3 hành lang. Bản cuối (thêm vùng cố định) chưa được kiểm bằng mắt.
+
+## Bổ sung 2026-12-06 — dashboard thật, góp ý GVHD
+
+- **Sửa lỗi vùng phủ dashboard** (`mct/homography.py::ground_polygon`): hàm cũ coi `w ≤ 0` ở đáy khung là
+  "mặt phẳng sau camera". Nhưng H và −H là cùng một phép chiếu, và `findHomography` trả w âm trên sàn cho
+  cam02/cam03 của lab, nên dashboard chỉ vẽ vùng phủ cam01. Giờ chỉ yêu cầu w giữ cùng dấu với hàng đáy
+  (dừng khi qua đường chân trời). Engine dùng `apply_homography` (không phụ thuộc dấu) nên **mọi số đánh
+  giá không đổi**. Test: 947 passed, 5 skipped.
+- Ảnh dashboard thật (phát lại `lab_s2_1_r1`, chụp bằng Chrome headless) ở
+  `data/lab/report_media/2026-11-26/dashboard_s2_1_t30.png` (không vào git).
+- **Góp ý GVHD:**
+  - video chiếu nội bộ không cần che mặt: `render_video.py --no-blur` → `demo_s2_1_noblur.mp4`. Bản có làm mờ
+    vẫn giữ cho mọi chỗ công khai. Ảnh tĩnh trong deck vẫn là bản làm mờ;
+  - slide bớt chữ: mỗi slide 2–4 ý, chi tiết chuyển xuống speaker notes, bỏ cột AssA ở bảng so sánh. Bản
+    nhiều chữ giữ ở `build_deck_long.py`.
+- **Lỗi chưa sửa:** `tools/replay_metadata.py --realtime-ts` tính lại độ lệch cho từng tin, nên `ts_ms` giữa
+  các camera bị xáo (engine chia thành hơn 10 ID, transit âm). Khi phát lại cho dashboard thì bỏ cờ này.
+  Hướng sửa: tính độ lệch một lần trước vòng lặp.

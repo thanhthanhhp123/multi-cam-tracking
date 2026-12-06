@@ -354,10 +354,13 @@ def ground_polygon(
     width, height = float(image_size[0]), float(image_size[1])
     u_center = width / 2.0
 
-    # `w <= 0` ở hàng đáy = mặt phẳng nằm SAU camera. Phép chiếu vẫn ra số (chỉ là bị lộn
-    # ngược), nên phải kiểm riêng — dựa vào `apply_homography` trả None thì không bắt được.
-    if float(matrix[2] @ np.array([u_center, height, 1.0])) <= 0.0:
+    # H and -H are the same homography, so the sign of w alone means nothing (cam02/cam03 of the
+    # lab come out of findHomography with w < 0 on the floor). What matters is that a kept row is
+    # on the SAME side of the horizon as the bottom row, i.e. w keeps the bottom row's sign.
+    w_bottom = float(matrix[2] @ np.array([u_center, height, 1.0]))
+    if abs(w_bottom) < _DEGENERATE_W:
         return []
+    side = np.sign(w_bottom)
     if ground_scale_m_per_px(matrix, (u_center, height)) > max_ground_per_pixel_m:
         return []  # ngay sát chân camera đã không định vị nổi
 
@@ -365,6 +368,8 @@ def ground_polygon(
     v_cut = height
     v = height - step
     while v >= 0.0:
+        if float(matrix[2] @ np.array([u_center, v, 1.0])) * side <= 0.0:
+            break  # crossed the horizon
         if ground_scale_m_per_px(matrix, (u_center, v)) > max_ground_per_pixel_m:
             break
         v_cut = v

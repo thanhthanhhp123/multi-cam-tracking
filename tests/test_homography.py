@@ -537,12 +537,20 @@ def test_chua_biet_do_phan_giai_thi_khong_ve_duoc_vung_phu():
     assert cam.ground_polygon() == []
 
 
-def test_camera_khong_nhin_thay_mat_phang_tra_da_giac_rong():
-    """Ma trận có toàn bộ khung hình nằm sau đường chân trời -> không có vùng phủ."""
-    behind = TRUE_H.copy()
-    behind[2] = (0.0, 0.0, -1.0)  # w < 0 với mọi điểm ảnh
+def test_vung_phu_khong_phu_thuoc_dau_cua_ma_tran():
+    """H và -H là cùng một phép chiếu. Trước đây w < 0 ở đáy khung bị coi là "sau camera",
+    nên cam02/cam03 của lab (findHomography ra w âm trên sàn) mất vùng phủ trên dashboard."""
+    polygon = ground_polygon(TRUE_H, (1920, 1080), max_range_m=100.0)
 
-    assert ground_polygon(behind, (1920, 1080)) == []
+    assert polygon
+    assert ground_polygon(-TRUE_H, (1920, 1080), max_range_m=100.0) == polygon
+
+
+def test_ma_tran_suy_bien_o_day_khung_tra_da_giac_rong():
+    flat = TRUE_H.copy()
+    flat[2] = (0.0, 0.0, 0.0)  # w = 0 everywhere: whole frame on the horizon
+
+    assert ground_polygon(flat, (1920, 1080)) == []
 
 
 def test_footprints_bo_qua_camera_chua_biet_kich_thuoc():
