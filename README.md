@@ -1,4 +1,13 @@
-# Multi-Camera People Tracking on NVIDIA DeepStream
+<h1 align="center">Multi-Camera People Tracking on NVIDIA DeepStream</h1>
+
+<p align="center">
+  <img alt="Python 3.10" src="https://img.shields.io/badge/python-3.10-3776AB?logo=python&logoColor=white">
+  <img alt="DeepStream 7.1" src="https://img.shields.io/badge/DeepStream-7.1-76B900?logo=nvidia&logoColor=white">
+  <img alt="TensorRT 10" src="https://img.shields.io/badge/TensorRT-10-76B900?logo=nvidia&logoColor=white">
+  <img alt="Redis Streams" src="https://img.shields.io/badge/Redis-Streams-DC382D?logo=redis&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-WebSocket-009688?logo=fastapi&logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-960%2B%20passing-brightgreen">
+</p>
 
 **MTMCT** (Multi-Target Multi-Camera Tracking): follow people across 3–4 IP cameras and assign a
 **consistent Global ID** as they move from one camera to the next — for camera pairs with
@@ -12,8 +21,18 @@ overlapping fields of view *and* pairs with none.
 </p>
 
 > Graduation thesis project. Every technical decision is written up with its rationale in
-> [`docs/worklog/`](docs/worklog/); every number in this README is reproducible from a recorded
-> fixture with no GPU required.
+> [`docs/worklog/`](docs/worklog/) (50 sessions); every accuracy number in this README is
+> reproducible from a recorded fixture with no GPU required.
+
+### Highlights
+
+| | |
+|---|---|
+| **Cross-camera accuracy** (own 3-camera lab, 8 sessions, leave-one-session-out) | **HOTA 79.5 · IDF1 90.4 · identity hand-over 82 %** (overlap 94 %, non-overlap 80 %) |
+| **vs. appearance-only online baseline** (same tracklets, same Re-ID) | **+15.6 HOTA**, +23 pts hand-over — and the same margin on held-out sessions |
+| **Real time** (wall clock, 3 × 1080p, RTX A4000) | frame latency p95 **206 ms**, time to Global ID p95 **888 ms** — both under the 1 s target |
+| **Throughput** | ~176 FPS/stream on RTX A4000, ~108 FPS/stream on a **Tesla T4** (25 fps needed) |
+| **Minimum hardware** (T4, 3 streams, n = 3) | ~1.2 GB free VRAM, ~1 GB free RAM, 1 CPU core — accuracy unchanged down to that point |
 
 ---
 
@@ -21,7 +40,9 @@ overlapping fields of view *and* pairs with none.
 
 - [What this is](#what-this-is)
 - [Architecture](#architecture)
-- [Results](#results)
+- [Results — self-collected lab data](#results--self-collected-lab-data)
+- [Results — WildTrack](#results--wildtrack)
+- [Running on weak hardware](#running-on-weak-hardware)
 - [Demo](#demo)
 - [Quickstart](#quickstart-no-gpu-no-cameras)
 - [The multi-camera association engine](#the-multi-camera-association-engine)
@@ -76,14 +97,61 @@ The contract between the two sides is a single message schema
 (`tests/test_no_gpu_imports.py`) enforces that nothing outside `src/ds_pipeline/` imports
 `pyds`, GStreamer, TensorRT or CUDA.
 
-## Results
+## Results — self-collected lab data
+
+Three Tiandy TC-C131N IP cameras: **cam01/cam02 overlap**, **cam03 does not**, so every session
+contains all three hand-over types (overlap, non-overlap through a blind corridor, return to the
+same camera). 12 sessions with consenting participants, annotated in CVAT. Pipeline =
+YOLO11s 640 FP16 + NvDCF + OSNet (pretrained, **not fine-tuned**), DeepStream 7.1, 3 runs per
+session. Scored with TrackEval on a virtual sequence of the 3 cameras (IoU 0.5) plus
+**identity hand-over accuracy per pair type** (`eval.eval_handover`, Wilson 95 % CI).
+
+<p align="center">
+  <img src="docs/figures/04-camera-layout.svg" alt="Lab camera layout: overlapping pair cam01/cam02, non-overlapping cam03" width="80%">
+</p>
+
+Two baselines from the literature replace **only** the association step (same tracklets, same
+embeddings, same scoring), with thresholds chosen by the same leave-one-session-out protocol.
+
+**Selection set — 8 sessions, leave-one-session-out, 249 hand-overs**
+
+| Method | HOTA | IDF1 | Overlap | Non-overlap | Return | Hand-over total [95 % CI] | Real time |
+|---|---:|---:|---:|---:|---:|---:|:---:|
+| Online, appearance only [Gaikwad & Karmakar] | 63.9 | 72.9 | 61 % | 60 % | 51 % | 59 % [52–65] | ✓ |
+| **This system (online)** | **79.5** | **90.4** | **94 %** | **80 %** | 58 % | **82 % [77–86]** | ✓ |
+| Offline hierarchical clustering [Szűcs et al.] | 81.2 | 93.6 | 94 % | 85 % | 87 % | 89 % [85–92] | ✗ |
+| Ceiling: perfect association on the same tracklets | 82.5 | 95.4 | 97 % | 97 % | 87 % | 95 % [92–97] | — |
+
+**Held-out set — 4 sessions, 240 hand-overs.** Configuration frozen first, then one run for all four rows. (Over the whole project this set was scored 7 times, each time only after a decision was frozen.)
+
+| Method | HOTA | IDF1 | Hand-over total [95 % CI] |
+|---|---:|---:|---:|
+| Online, appearance only | 45.6 | 47.0 | 30 % [25–36] |
+| **This system (online)** | **61.2** | **67.2** | **57 % [50–63]** |
+| Offline clustering | 70.9 | 79.2 | 70 % [64–75] |
+| Ceiling (perfect association) | 75.2 | 88.3 | 75 % [69–80] |
+
+Reading the tables honestly:
+
+- Against the other **online** method the system wins by ~16 HOTA on both sets.
+- Offline clustering is better, most clearly on held-out data, because it sees the whole session
+  before deciding — it cannot give an ID within 1 s, so it is a reference, not a competitor.
+- The held-out sessions are harder than the selection set (crowded scenes, two people in the same
+  shirt): non-overlap hand-over drops to 33 % (12/36). Failure cases are documented with images
+  in [`docs/report/defense_numbers.md`](docs/report/defense_numbers.md).
+- Re-ID was checked as a suspect and cleared: rank-1 across cameras is 94 % on whole tracklets
+  but 60 % on the first 5 frames, so the loss is in **deciding too early**. Hence the engine
+  assigns immediately and **revises once** after N frames (`association.revise_after_frames`).
+  A stronger Re-ID model (CLIP-ReID) was tried and did not help end to end.
+
+## Results — WildTrack
 
 All numbers are measured on the **WildTrack** dataset (7 overlapping HD cameras, 2 fps
 annotations, identity labels consistent across cameras), scored with **TrackEval**. Pipeline
 runs are not bit-reproducible (NvDCF id assignment varies run to run by ~0.5 HOTA), so every
 pipeline number below is a mean ± sample std over **n = 3** independent pipeline runs.
 
-### Association engine — cross-camera HOTA
+### Cross-camera HOTA, decomposed by layer
 
 Image-box protocol: IoU 0.5 on a virtual sequence concatenating the 7 cameras, full frame.
 Real pipeline = YOLO11s 640 FP16 + NvDCF + OSNet Re-ID on a Tesla T4.
@@ -157,9 +225,35 @@ instead of 28/s on 4 streams) and about 4% engine throughput.
 Thesis targets: 3–4 streams at ≥ 15 FPS/stream — met with headroom (7 crowded WildTrack
 streams on a T4 give 13.5 FPS/stream). < 1 s latency — met for frame latency (≈ 0.19 s p95), and
 for time to Global ID since the default window became 500 ms (≈ 0.94 s p95; 1000 ms gave ≈ 1.11 s).
-On WildTrack (n = 3, both protocols) the 500 ms window costs no measurable accuracy. Still open:
-the accuracy cost at 25–30 fps, and a wall-clock (not data-time) measurement of time to Global
-ID — both are part of the self-collected-data runs.
+On WildTrack (n = 3, both protocols) the 500 ms window costs no measurable accuracy. On the lab
+data the **wall-clock** measurement (RTX A4000, 12 sessions × 3 runs, 3 × 1080p at 25 fps)
+confirms both: frame latency p95 206 ms, time to Global ID p95 888 ms (95 % of tracklets under
+1 s; the misses are people already in view when the pipeline starts).
+
+## Running on weak hardware
+
+Measured on a **Tesla T4** (the cheapest datacenter GPU on the rental market), 3 × 1080p, lab
+session s2_1, each case run 3 times. Resources were taken away with a CUDA/RAM ballast and a CPU
+quota (`cpulimit`) on the DeepStream process.
+
+| Resource | Still runs | Breaks | How it breaks |
+|---|---|---|---|
+| Free VRAM | ≥ 1200 MiB — 110 FPS/stream, p95 205 ms | 1000 MiB | tracker Re-ID out of memory → exit code 1 |
+| | | 600 MiB | **hangs silently** (GPU 0 %) → caught by the frame watchdog, exit code 2 |
+| Free RAM | ≥ 1 GB — unchanged | 512 MiB | OOM killer (137) |
+| CPU | 1 core — 65 FPS/stream, p95 208 ms | 0.5 core | degrades: p95 465 ms, time to Global ID > 1 s |
+| All three at once | VRAM 1200 MiB + RAM 1 GB + 2 cores — unchanged | — | — |
+
+Accuracy (HOTA 86.1, hand-over 27/27 on this session) is identical in every case that runs.
+`python -m ds_pipeline` exits **1** on a GStreamer error, **2** on a stall
+(`--startup-timeout-s`, `--stall-timeout-s`) and **3** when no frame ever reached the probe, so
+a wrapper script always knows it failed.
+
+When the association engine itself falls behind, the optional `realtime:` block (off by default)
+drops the **oldest** frames from the live path — lag measured with Redis' own clock — while
+SQLite keeps everything: p95 frame latency 4.1 s → 0.25 s at the cost of ~8 HOTA. Leaky queues
+inside the GStreamer pipeline (`queues:`) were measured too and dropped nothing with file
+sources, even under real GPU contention; they stay off.
 
 ## Demo
 
@@ -216,6 +310,10 @@ Tests and lint run on Python 3.10 to match the DeepStream 7.x container.
 
 ## The multi-camera association engine
 
+<p align="center">
+  <img src="docs/figures/03-association-algorithm.svg" alt="Association algorithm: query embedding, candidate gating, cost matrix, per-camera Hungarian, threshold, revise" width="85%">
+</p>
+
 For each local tracklet updated/closed at camera `c` at time `t`:
 
 1. **Query embedding** = weighted mean of the tracklet's top-k highest-confidence embeddings
@@ -232,6 +330,13 @@ For each local tracklet updated/closed at camera `c` at time `t`:
    threshold, geometry-backed pairs a loose one, and a mixed overlap/non-overlap deployment
    cannot serve both with one number. When set, Hungarian runs on cost ÷ cell threshold.
 6. Update the gallery (bounded append + EMA), write SQLite.
+7. **Revise once** after `revise_after_frames` frames, when the tracklet has enough appearance
+   evidence: the early decision is re-scored and corrected if a better owner exists.
+
+Lab-only refinements, each kept only if it won under leave-one-session-out: a foot point
+estimated from the head plane when feet are occluded (`foot_from_height`), a soft transit
+window that admits late arrivals at a stricter cost (`transit_overdue_max_cost`), and
+same-camera stitching that only relaxes when there is no competing candidate.
 
 Two modes are kept: `online` (the delivered product, used for latency measurement) and
 `offline` (batch Hungarian over completed tracklets, for comparison). Every threshold lives in
@@ -271,12 +376,13 @@ configs/     nvinfer/nvtracker configs, camera topology + homography, engine par
 src/
   common/    schema.py (the boundary), streams.py, config.py, logging.py   — shared, no GPU
   ds_pipeline/  builder.py, probes.py, reid_meta.py, sink.py               — GPU box only
-  mct/       tracklet.py, gallery.py, affinity.py, associator.py,
-             topology.py, homography.py, store.py
+  mct/       tracklet.py, gallery.py, affinity.py, associator.py, topology.py,
+             homography.py, store.py, learned.py, realtime.py, baselines.py
   dashboard/ app.py, live.py, static/, templates/
   tools/     replay_metadata.py, record_metadata.py, calibrate_homography.py, ...
 eval/        run_trackeval.py, diagnostics, ground truth (MOT format + global_id table)
 tests/       fixtures/*.jsonl + test_*.py  (runs on a clean clone, no Redis, no GPU)
+vidgen/      vertical demo-video renderer from recorded fixtures
 docs/        thesis outline + worklog/ (per-session log) + adr/ (architecture decisions)
 ```
 
