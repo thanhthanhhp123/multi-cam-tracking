@@ -27,7 +27,15 @@ khi tiến trình chết (consumer chết). Không dùng GPU.
 
 - Không làm Kubernetes: một máy GPU + vài container, K8s chỉ thêm độ phức tạp.
 - Engine không có healthcheck HTTP: chết thì `restart:` lo; treo chưa có bằng chứng xảy ra (YAGNI).
-- Chưa sửa mất trạng thái khi khởi động lại (xem Vướng mắc) — chờ người dùng quyết.
+- **Khôi phục sau khi engine chết = warm start bằng phát lại stream (hướng b, người dùng chọn).**
+  Engine tất định với cùng chuỗi message, nên khi khởi động lại nó đọc lại (XRANGE) mọi entry consumer
+  group đã giao kể từ lần khởi động ĐẦU TIÊN trên DB này, với bộ đếm tracklet/Global ID đặt lại về mốc
+  đó, không phát lên `mct:global`; ghi SQLite là upsert nên vô hại (và bù lô chưa kịp flush). Mốc lưu
+  trong bảng `meta` (`stream_from`, `first_ids`). Tin treo nằm trong đoạn đã phát lại → ack hết.
+  Stream đã bị cắt qua mốc (`max-deleted-entry-id`, MAXLEN) → cảnh báo, khởi động lạnh như cũ.
+  Không dùng với `realtime:` (bỏ khung không tái lập được).
+  Loại (a) checkpoint: phải tuần tự hoá gallery + tracklet đang mở + quỹ đạo, nhiều code hơn, và chỉ
+  cần khi chạy liên tục lâu hơn độ dài stream.
 
 ## Số liệu đo được
 
@@ -49,13 +57,23 @@ SIGKILL sau N giây replay rồi khởi động lại ngay (cùng consumer group
 - **Mất trạng thái trong RAM:** gallery và tracklet đang mở mất theo tiến trình → mọi người đang có mặt
   nhận Global ID mới (số ID 3 → 6), HOTA ~86 → 62–66. Lỗi là TÁCH, không có NHẦM người.
 
+**Sau warm start** (`mct.__main__.warm_start`, `tests/test_warm_start.py`), cùng thí nghiệm:
+
+| Ca | Phát lại | HOTA | AssA | IDF1 | Số ID | Bàn giao |
+|---|---|---|---|---|---|---|
+| đối chứng | — | 86.11 | 86.51 | 97.72 | 3 | 9/9 |
+| giết ở 10 s | 1632 message, ack 1 tin treo | 86.11 | 86.51 | 97.72 | 3 | 9/9 |
+| giết ở 20 s | 3129 message, ack 1 | 86.11 | 86.51 | 97.72 | 3 | 9/9 |
+| giết ở 30 s | 4632 message, ack 1 | 86.11 | 86.51 | 97.72 | 3 | 9/9 |
+
+Bảng `appearances` của cả ba ca giết **trùng từng dòng** với đối chứng (md5 giống nhau). Warm start < 1 s;
+engine nạp ~55 000 message/s (Mac, lab.mct.yaml) → stream đầy (MAXLEN 100000 ≈ 22 phút 3 luồng 25 fps)
+khoảng 2 s. Test không Redis: bỏ warm start thì test hỏng (đã kiểm).
+
 ## Vướng mắc / chưa xong
 
-- **Khôi phục trạng thái sau khi engine chết chưa có.** SQLite không lưu embedding/quỹ đạo nên không dựng
-  lại gallery từ DB được. Hai hướng: (a) checkpoint định kỳ trạng thái engine ra `/data` + chỉ ack tới
-  mốc checkpoint, khởi động lại thì nạp checkpoint và đọc lại phần chưa ack; (b) khi khởi động đọc lại
-  vài phút gần nhất của `mct:frames` (stream còn giữ ~22 phút ở MAXLEN 100000 với 3 luồng 25 fps) để
-  dựng lại gallery mà không ghi/phát lại.
+- **Giới hạn của warm start:** chỉ phục hồi đủ khi stream còn giữ mọi thứ kể từ lần khởi động đầu trên DB
+  (~22 phút ở 3 luồng). Chạy liên tục lâu hơn thì cần checkpoint (hướng a). Mỗi ca giết chạy 1 lần.
 - Redis tắt persistence (`--save "" --appendonly no`): Redis chết là mất stream. Chưa đo.
 - Camera rớt (`rtsp-reconnect-interval 30`) chưa đo, cần GPU.
 - Mỗi ca giết chỉ 1 lần chạy (engine tất định nên đối chứng trùng từng chữ số; điểm giết thì phụ thuộc
@@ -63,5 +81,5 @@ SIGKILL sau N giây replay rồi khởi động lại ngay (cùng consumer group
 
 ## Bước tiếp theo
 
-1. Quyết hướng khôi phục trạng thái (a hoặc b) hoặc ghi là giới hạn trong báo cáo.
+1. (Nếu cần chạy dài) checkpoint trạng thái engine; thử Redis chết (hiện không persistence).
 2. Chèn mục "xử lý lỗi" (bảng trên + phần cứng yếu phiên 50) vào chương 4 báo cáo capstone.

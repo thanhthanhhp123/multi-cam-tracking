@@ -483,6 +483,62 @@ def _fixture_source(path: Path) -> Iterator[FrameMessage]:
     yield from read_jsonl(path)
 
 
+def _entry_key(entry_id: str) -> tuple[int, int]:
+    ms, _, seq = entry_id.partition("-")
+    return int(ms), int(seq or 0)
+
+
+def warm_start(engine: Engine, consumer: Any) -> int:
+    """Rebuild the in-memory state lost when the engine process died.
+
+    The engine is deterministic given the same message sequence, so replaying every entry the
+    consumer group has delivered since this DB's first start — with the ID counters set back
+    to where that start began — reproduces the gallery, open tracklets and Global IDs exactly
+    as they were at the crash. Nothing is published during the replay; SQLite writes are
+    upserts, so they rewrite identical rows and fill in the last batch the crash lost.
+
+    Measured before this existed (session 51): a SIGKILL + restart on real s2_1 lost no frame
+    but gave every person in view a new Global ID (3 -> 6 IDs, HOTA 86.1 -> 62-66).
+
+    Returns the number of replayed messages (0 = cold start). Not used with `realtime:`,
+    whose frame dropping is not reproducible.
+    """
+    store = engine.store
+    if store is None:
+        return 0
+    last = consumer.last_delivered_id()
+    start = store.get_meta("stream_from")
+    if start is None or _entry_key(last) <= _entry_key(start):
+        # First start on this DB, or nothing consumed since the recorded start (e.g. a fresh
+        # stream): (re)anchor the replay range here.
+        first_tracklet_id, first_global_id = store.next_ids()
+        store.set_meta("stream_from", last)
+        store.set_meta("first_ids", f"{first_tracklet_id},{first_global_id}")
+        return 0
+    deleted = consumer.max_deleted_id()
+    if deleted is not None and _entry_key(deleted) > _entry_key(start):
+        log.warning(
+            "Warm start bỏ qua: stream đã bị cắt qua mốc %s (MAXLEN), không dựng lại đủ trạng "
+            "thái — người đang có mặt sẽ nhận Global ID mới",
+            start,
+        )
+        return 0
+
+    first_tracklet_id, first_global_id = (int(v) for v in store.get_meta("first_ids").split(","))
+    engine.builder.restart_ids_at(first_tracklet_id)
+    engine.associator.gallery.restart_ids_at(first_global_id)
+    latency, engine.latency = engine.latency, None
+    n = 0
+    for _entry_id, msg in consumer.history(start, last):
+        engine.feed(msg)
+        n += 1
+    engine.latency = latency
+    # Everything pending was delivered before the crash, so it is inside the replayed range.
+    acked = consumer.ack_all_pending()
+    log.info("Warm start: phát lại %d message (%s .. %s), ack %d tin treo", n, start, last, acked)
+    return n
+
+
 def _redis_source(url: str | None, *, block_ms: int, idle_limit: int) -> Iterator[FrameMessage]:
     """Đọc `mct:frames` qua consumer group, ack sau khi engine đã nuốt xong message.
 
@@ -583,6 +639,10 @@ def main(argv: list[str] | None = None) -> int:
             idle_limit=args.idle_limit,
         )
     elif args.source == "redis":
+        from common.streams import FrameConsumer
+
+        with FrameConsumer(args.redis_url) as consumer:
+            warm_start(engine, consumer)
         source = _redis_source(args.redis_url, block_ms=args.block_ms, idle_limit=args.idle_limit)
     else:
         source = _fixture_source(Path(args.source))

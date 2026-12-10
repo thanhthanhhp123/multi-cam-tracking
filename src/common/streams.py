@@ -240,6 +240,10 @@ class QueuedFramePublisher:
         self.close()
 
 
+def _text(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)
+
+
 class FrameConsumer:
     """Đọc FrameMessage qua consumer group (ack thủ công, không mất message khi crash)."""
 
@@ -282,6 +286,39 @@ class FrameConsumer:
             self.group, self.consumer, {self.stream: "0"}, count=count
         )
         return self._parse(response)
+
+    def last_delivered_id(self) -> str:
+        """The group's last-delivered entry ID ('0-0' before anything was read)."""
+        for group in self._client.xinfo_groups(self.stream):
+            if _text(group.get("name")) == self.group:
+                return _text(group.get("last-delivered-id")) or "0-0"
+        return "0-0"
+
+    def max_deleted_id(self) -> str | None:
+        """Largest entry ID ever trimmed/deleted from the stream (Redis >= 7), else None."""
+        value = self._client.xinfo_stream(self.stream).get("max-deleted-entry-id")
+        return None if value is None else _text(value)
+
+    def history(
+        self, after_id: str, until_id: str, *, count: int = 1000
+    ) -> Iterable[tuple[str, FrameMessage]]:
+        """Entries with `after_id` < ID <= `until_id`, in order, without touching the group."""
+        start = after_id
+        while True:
+            entries = self._client.xrange(self.stream, f"({start}", until_id, count=count)
+            if not entries:
+                return
+            yield from self._parse([(self.stream, entries)])
+            start = _text(entries[-1][0])
+
+    def ack_all_pending(self) -> int:
+        """Ack everything delivered to this consumer and not yet acked."""
+        n = 0
+        while batch := self._client.xpending_range(
+            self.stream, self.group, min="-", max="+", count=1000, consumername=self.consumer
+        ):
+            n += self.ack([_text(item["message_id"]) for item in batch])
+        return n
 
     def _parse(self, response: Any) -> list[tuple[str, FrameMessage]]:
         # t3a đóng một lần cho cả lô đọc được: giải mã msgpack của 64 message mất vài ms

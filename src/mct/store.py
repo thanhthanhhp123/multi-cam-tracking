@@ -253,6 +253,16 @@ class Store:
         ).fetchone()
         return int(row[0]) + 1, int(row[1]) + 1
 
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row[0])
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, str(value))
+            )
+
     def close_tracks(self, global_ids: Sequence[int]) -> int:
         """Đánh dấu các Global ID đã đóng (GlobalTrack hết TTL trong gallery)."""
         if not global_ids:

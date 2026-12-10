@@ -245,6 +245,15 @@ quota (`cpulimit`) on the DeepStream process.
 | All three at once | VRAM 1200 MiB + RAM 1 GB + 2 cores — unchanged | — | — |
 
 Accuracy (HOTA 86.1, hand-over 27/27 on this session) is identical in every case that runs.
+
+**When the engine process dies.** Frames are acknowledged only after the engine has taken
+them, so a crash loses none. In-memory state (gallery, open tracklets) used to be lost: a
+SIGKILL + restart on s2_1 gave everyone in view a new Global ID (HOTA 86.1 → 62–66). The engine
+now **warm-starts**: it is deterministic, so on restart it replays from Redis every entry it
+had consumed since it first started on this database, with the ID counters reset to that
+point and nothing re-published. Killed at 25 %, 50 % and 75 % of the session, the SQLite output
+is identical row for row to an uninterrupted run, and the replay takes under a second. Limit:
+the stream must still hold that history (≈ 22 min for 3 streams at the default `MAXLEN`).
 `python -m ds_pipeline` exits **1** on a GStreamer error, **2** on a stall
 (`--startup-timeout-s`, `--stall-timeout-s`) and **3** when no frame ever reached the probe, so
 a wrapper script always knows it failed.

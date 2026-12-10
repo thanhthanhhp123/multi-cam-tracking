@@ -383,6 +383,10 @@ class TrackletBuilder:
         """
         self._next_id = max(self._next_id, int(first_id))
 
+    def restart_ids_at(self, next_id: int) -> None:
+        """Set the next `tracklet_id` exactly (warm start replays the original run's IDs)."""
+        self._next_id = int(next_id)
+
     # ------------------------------------------------------------------ nạp dữ liệu
 
     def update(self, msg: FrameMessage) -> list[Tracklet]:

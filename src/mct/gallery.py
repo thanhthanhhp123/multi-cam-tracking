@@ -292,6 +292,10 @@ class Gallery:
         """Không cấp `global_id` nhỏ hơn `first_id` — cùng lý do với `TrackletBuilder`."""
         self._next_id = max(self._next_id, int(first_id))
 
+    def restart_ids_at(self, next_id: int) -> None:
+        """Set the next `global_id` exactly (warm start replays the original run's IDs)."""
+        self._next_id = int(next_id)
+
     # ------------------------------------------------------------------ vòng đời
 
     def create(self, tracklet: Tracklet) -> GlobalTrack:
