@@ -24,6 +24,7 @@ là hợp lệ — đây là package DUY NHẤT được phép.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -74,6 +75,29 @@ def _scale_bbox(
     sx = cam_w / mux_w
     sy = cam_h / mux_h
     return (rect.left * sx, rect.top * sy, rect.width * sx, rect.height * sy)
+
+
+def make_ingress_counter(
+    cam_ids: dict[int, str],
+) -> tuple[Callable[[Gst.Pad, Gst.PadProbeInfo, object], Gst.PadProbeReturn], Counter[str]]:
+    """Probe for nvstreammux's src pad: counts frames per camera BEFORE any leaky queue.
+
+    Compared with the frames that reach the tracker probe this gives the frames the queues
+    dropped (a leaky queue gives no signal of its own).
+    """
+    counts: Counter[str] = Counter()
+
+    def probe(_pad: Gst.Pad, info: Gst.PadProbeInfo, _user_data: object) -> Gst.PadProbeReturn:
+        buf = info.get_buffer()
+        if buf is not None:
+            l_frame = pyds.gst_buffer_get_nvds_batch_meta(hash(buf)).frame_meta_list
+            while l_frame is not None:
+                meta = pyds.NvDsFrameMeta.cast(l_frame.data)
+                counts[cam_ids.get(meta.source_id, str(meta.source_id))] += 1
+                l_frame = l_frame.next
+        return Gst.PadProbeReturn.OK
+
+    return probe, counts
 
 
 def make_probe(

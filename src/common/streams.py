@@ -305,6 +305,11 @@ class FrameConsumer:
                 out.append((entry_id.decode(), msg))
         return out
 
+    def server_time_ms(self) -> float:
+        """Redis server clock (ms), the same clock that stamped the entry IDs."""
+        seconds, micros = self._client.time()
+        return seconds * 1000.0 + micros / 1000.0
+
     def ack(self, entry_ids: list[str]) -> int:
         if not entry_ids:
             return 0

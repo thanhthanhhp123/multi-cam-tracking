@@ -78,3 +78,11 @@ store:
   db_path: ${MCT_DB_PATH}
   batch_size: 64
   flush_interval_ms: 1000
+
+# Real-time mode (src/mct/realtime.py). OFF = old behaviour, SQLite identical.
+# On: reader thread + drop-oldest queues + stale-frame drop (lag from Redis entry ID).
+realtime:
+  enabled: false
+  max_lag_ms: 1500
+  read_queue_max: 256
+  publish_queue_max: 256

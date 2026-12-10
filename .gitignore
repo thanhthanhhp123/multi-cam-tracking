@@ -53,3 +53,15 @@ dist/
 # Báo cáo: ảnh người thật (đã làm mờ đầu) và PDF có chứa ảnh đó KHÔNG lên git (phiếu đồng thuận)
 /docs/report/media/
 /docs/report/summary.pdf
+
+# vidgen: font tải về + khung kiểm tra (có người thật)
+/vidgen/fonts/
+/debug_frames/
+
+# Báo cáo capstone: ảnh người thật (đã làm mờ) và file sinh ra không lên git
+/docs/report/capstone/media/
+/docs/report/capstone/report.docx
+/docs/report/capstone/report.pdf
+/docs/report/capstone/report_build.md
+/docs/report/capstone/media_nb/
+/docs/report/capstone/report_blur.*

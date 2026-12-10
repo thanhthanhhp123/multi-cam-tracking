@@ -50,3 +50,10 @@ sink:
 pgie:
   # Batch 3 = số nguồn (builder.py); engine b4 thì mỗi lần chạy build lại ~4 phút.
   config_file: configs/pipeline/config_infer_yolo11_b3.txt
+
+# Leaky GStreamer queues after nvstreammux and between nvinfer/nvtracker (builder.py).
+# OFF by default. Dropping before nvtracker widens the gap NvDCF sees: enable only under
+# overload. Lost frames are printed by --stats. Untested without a GPU.
+queues:
+  enabled: false
+  max_size_buffers: 4

@@ -447,7 +447,16 @@ và trong worklog chỉ link tới nó.
 - **VRAM**: chạy đồng thời YOLO + Re-ID trên 4 luồng dễ chạm trần trên GPU 8GB.
   Giảm `batch-size` của SGIE trước, rồi mới giảm độ phân giải suy luận.
 - **Quyền riêng tư** (đề cương mục 4.3.3): dữ liệu người thật chỉ dùng cho học thuật, có đồng thuận,
-  không commit vào git (`data/` đã ignore), làm mờ mặt trước khi đưa vào báo cáo/slide.
+  không commit vào git (`data/` đã ignore).
+  - **Làm mờ mặt** trước khi đưa vào báo cáo viết, git, hoặc bất cứ thứ gì công bố ra ngoài.
+  - **Ngoại lệ (GVHD + người dùng chốt 2026-12-07):** slide và video chỉ để chiếu nội bộ trong buổi
+    bảo vệ thì được KHÔNG làm mờ. Ở đây không có mục đích thương mại, và người tham gia đã ký đồng thuận.
+  - Luôn giữ song song bản có làm mờ: `render_video.py`/`render_engine.py` không làm mờ chỉ khi
+    truyền `--no-blur`; `build_deck.py` dựng bản làm mờ khi đặt `BLUR=1`. Bản không làm mờ không
+    bao giờ được đăng hay chia sẻ ra ngoài.
+  - **Ngoại lệ thứ hai (người dùng chốt 2026-12-08):** riêng video dọc `data/lab/vidgen/s2_1/mtmct_noblur.mp4`
+    (s2_1, giây 31–60) được đăng TikTok/Reels không làm mờ. Người dùng xác nhận mọi người trong hình đã đồng ý
+    công khai. Không áp dụng cho buổi hay video khác.
 - *(Các mục `ut-hpc` dưới đây là LỊCH SỬ — tài khoản cụm bị khoá từ 2026-09-10. Giữ lại vì
   chúng giải thích các quyết định đã ghi trong worklog phiên 1–21.)*
 - **`ut-hpc`: node tính toán KHÔNG có Internet, head node CÓ.** Đã đo 2026-09-03: từ `ctit091`,

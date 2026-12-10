@@ -1,0 +1,23 @@
+digraph G {
+  graph [rankdir=TB, fontname="Arial", fontsize=13, nodesep=0.3, ranksep=0.32, pad=0.3];
+  node [fontname="Arial", fontsize=11, shape=box, style="rounded,filled", fillcolor="#eaf6ea", color="#4f9a4f"];
+  edge [fontname="Arial", fontsize=10, color="#555555"];
+  in  [label="New frames from mct:frames", shape=cylinder, fillcolor="#fdecea", color="#c0504d"];
+  tb  [label="Tracklet builder: group by (cam_id, local_track_id)\nconsidered after ≥ 5 frames; foot point → homography → ground (m)\n(head-plane foot model when the feet are occluded)"];
+  q   [label="Query embedding = confidence-weighted mean of the top-8\nhighest-confidence embeddings → L2-normalize"];
+  f   [label="Candidate filtering (infeasible cell = ∞)\n• same camera with overlapping time span → reject\n• arrival earlier than t_min of the topology window → reject\n• later than t_max → keep only if 1 − cosine < 0.35 (soft window)\n• ground distance > 3 m + 2.5 m/s · Δt → reject"];
+  c   [label="Cost = (1 − cosine) + λ · d_ground     (λ = 0.2)\nd_ground = median distance over shared timestamps"];
+  h   [label="Hungarian per camera on cost / budget\n(scipy linear_sum_assignment)"];
+  d   [label="cost < budget?\n0.40 appearance only\n0.90 with position evidence", shape=diamond, fillcolor="#fffbe6", color="#b59a2a"];
+  ok  [label="Join existing Global ID (provisional)\nupdate gallery (≤ 32, EMA 0.3)"];
+  new [label="Create new Global ID"];
+  rev [label="Deferred revision: at 50 frames recompute once\nwith the better embedding; move if the best Global ID changes", fillcolor="#e8f0fb", color="#4a7ab8"];
+  st  [label="Same-camera stitch\nwhen the tracker switches id"];
+  outp [label="SQLite + mct:global → dashboard", shape=cylinder, fillcolor="#f3eefa", color="#8064a2"];
+  in -> tb -> q -> f -> c -> h -> d;
+  d -> ok [label="yes"]; d -> new [label="no"];
+  ok -> outp; new -> outp; ok -> rev [style=dashed]; new -> rev [style=dashed]; rev -> outp [style=dashed];
+  st -> f [style=dashed, label="same-camera\ncandidates"];
+  {rank=same; f; st}
+  {rank=same; ok; new; rev}
+}

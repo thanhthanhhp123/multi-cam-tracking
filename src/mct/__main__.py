@@ -71,6 +71,7 @@ from common.schema import FrameMessage, GlobalUpdate, read_jsonl
 from mct import baselines
 from mct.associator import Assignment, Associator
 from mct.homography import HomographyMapper
+from mct.realtime import BackgroundPublisher, RealtimeConfig, RealtimeSource
 from mct.roi import RoiFilter
 from mct.store import Store, StoreConfig
 from mct.topology import Topology
@@ -566,7 +567,20 @@ def main(argv: list[str] | None = None) -> int:
 
         publisher = GlobalPublisher(args.redis_url)
 
-    if args.source == "redis":
+    realtime = RealtimeConfig.from_mapping(config)
+    if realtime.enabled and publisher is not None:
+        publisher = BackgroundPublisher(publisher, realtime.publish_queue_max)
+
+    if args.source == "redis" and realtime.enabled:
+        from common.streams import FrameConsumer
+
+        source = RealtimeSource(
+            FrameConsumer(args.redis_url),
+            realtime,
+            block_ms=args.block_ms,
+            idle_limit=args.idle_limit,
+        )
+    elif args.source == "redis":
         source = _redis_source(args.redis_url, block_ms=args.block_ms, idle_limit=args.idle_limit)
     else:
         source = _fixture_source(Path(args.source))

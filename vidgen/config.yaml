@@ -1,0 +1,21 @@
+# Bố cục 1080x1920 và tham số dựng video. Toạ độ y tính bằng pixel.
+fps: 30
+layout:
+  banner: [0, 130]
+  main: [130, 810]     # camera đang có sự kiện, cắt 4:3
+  small: [940, 304]    # hai camera còn lại
+  gallery: [1244, 300]
+  minimap: [1544, 306]
+  timeline: [1850, 70]
+banner_s: 1.5
+focus_hold_s: 1.2      # không đổi camera chính nhanh hơn mức này
+crossfade_s: 0.3
+trail_s: 2.0
+events:
+  gap_s: 2.0           # vắng lâu hơn mức này mới tính là xuất hiện lại / lost
+  min_visible_s: 0.4   # ID chớp nhoáng hơn mức này không sinh sự kiện
+# Đầu hành lang xa: người quá nhỏ, detector bỏ sót, nên luôn làm mờ (x, y, w, h px gốc)
+blur_zones:
+  cam01: [380, 0, 340, 320]
+  cam02: [1120, 120, 220, 360]
+  cam03: [440, 260, 200, 440]

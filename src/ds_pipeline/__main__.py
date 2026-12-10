@@ -29,7 +29,7 @@ from gi.repository import GLib, Gst  # noqa: E402
 from common.logging import get_logger  # noqa: E402
 from common.schema import FrameMessage  # noqa: E402
 from ds_pipeline.builder import build_pipeline, load_pipeline_config  # noqa: E402
-from ds_pipeline.probes import CameraGeometry, make_probe  # noqa: E402
+from ds_pipeline.probes import CameraGeometry, make_ingress_counter, make_probe  # noqa: E402
 
 log = get_logger(__name__)
 
@@ -82,7 +82,16 @@ class _StatsSink:
             return 0.0
         return self.last_ts - self.first_ts
 
-    def report(self) -> None:
+    def report(self, ingress: Counter[str] | None = None) -> None:
+        if ingress:
+            lost = {c: ingress[c] - self.frames[c] for c in sorted(ingress)}
+            log.info(
+                "queue leaky: %d khung vào, %d ra probe, %d bị bỏ (%s)",
+                sum(ingress.values()),
+                sum(self.frames.values()),
+                sum(lost.values()),
+                ", ".join(f"{c} {n}" for c, n in lost.items()),
+            )
         total_frames = sum(self.frames.values())
         elapsed = self.elapsed_s
         if not total_frames or elapsed <= 0:
@@ -181,7 +190,12 @@ def main(argv: list[str] | None = None) -> int:
         person_class_id=cfg.person_class_id,
     )
     log.info("probe giữ lớp %d của detector làm person", cfg.person_class_id)
-    pipeline = build_pipeline(cfg, probe=probe)
+    ingress_probe, ingress = None, None
+    if cfg.queues.enabled:
+        ingress_probe, ingress = make_ingress_counter(
+            {i: src.cam_id for i, src in enumerate(cfg.sources)}
+        )
+    pipeline = build_pipeline(cfg, probe=probe, ingress_probe=ingress_probe)
 
     loop = GLib.MainLoop()
     bus = pipeline.get_bus()
@@ -212,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         pipeline.set_state(Gst.State.NULL)
         if stats is not None:
-            stats.report()
+            stats.report(ingress)
         # Đóng SAU khi pipeline dừng: luồng nền còn phải vét nốt hàng đợi, và thống kê
         # khung bị bỏ chỉ đầy đủ ở thời điểm này.
         if publisher is not None:

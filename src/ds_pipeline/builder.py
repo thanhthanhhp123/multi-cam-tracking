@@ -76,11 +76,32 @@ class SinkConfig:
 
 
 @dataclass(slots=True)
+class QueuesConfig:
+    """Optional leaky GStreamer queues that split the pipeline into separate threads.
+
+    Off by default: without them nvinfer and nvtracker + probe run back to back on ONE
+    streaming thread, so a slow stage stalls the one before it. With `enabled: true` a
+    `queue` is put after nvstreammux and between nvinfer and nvtracker, so the stages
+    overlap, and when a queue is full it drops its OLDEST buffer (`leaky=2`, downstream)
+    instead of blocking, which keeps the output close to real time under overload.
+
+    Caveat: a buffer dropped before nvtracker widens the time gap between two frames
+    that NvDCF sees. Turn it on only when the pipeline cannot keep up; the number of
+    frames lost is reported by `--stats` (ingress count against probe count).
+    """
+
+    enabled: bool = False
+    max_size_buffers: int = 4
+    """Queue depth in buffers; one buffer is a whole batch (one frame per camera)."""
+
+
+@dataclass(slots=True)
 class PipelineConfig:
     sources: list[SourceSpec] = field(default_factory=list)
     streammux: StreammuxConfig = field(default_factory=StreammuxConfig)
     tracker: TrackerConfig = field(default_factory=TrackerConfig)
     sink: SinkConfig = field(default_factory=SinkConfig)
+    queues: QueuesConfig = field(default_factory=QueuesConfig)
     pgie_config_file: str = "configs/pipeline/config_infer_yolo11.txt"
     # Chỉ số lớp "person" THEO NHÃN CỦA PGIE. Probe chỉ giữ lớp này. YOLO11 COCO là 0,
     # PeopleNet Transformer (BG, Person, Face, Bag) là 1. Đặt lệch thì probe bỏ sạch
@@ -118,6 +139,11 @@ def load_pipeline_config(path: str | Path) -> PipelineConfig:
     for key, value in (raw.get("sink") or {}).items():
         if hasattr(cfg.sink, key):
             setattr(cfg.sink, key, value)
+    for key, value in (raw.get("queues") or {}).items():
+        if hasattr(cfg.queues, key):
+            setattr(cfg.queues, key, value)
+    if cfg.queues.max_size_buffers < 1:
+        raise PipelineError(f"{path}: queues.max_size_buffers phải >= 1")
     pgie_raw = raw.get("pgie") or {}
     if pgie := pgie_raw.get("config_file"):
         cfg.pgie_config_file = str(pgie)
@@ -172,8 +198,25 @@ def _attach_source(pipeline: Gst.Pipeline, streammux: Gst.Element, index: int, s
     return src_bin
 
 
-def build_pipeline(cfg: PipelineConfig, probe: ProbeFn | None = None) -> Gst.Pipeline:
-    """Dựng pipeline hoàn chỉnh. `probe` gắn vào src pad của nvtracker."""
+def _leaky_queue(name: str, cfg: QueuesConfig) -> Gst.Element:
+    q = _make("queue", name)
+    q.set_property("leaky", 2)  # 2 = downstream: when full, drop the oldest buffer
+    q.set_property("max-size-buffers", cfg.max_size_buffers)
+    q.set_property("max-size-bytes", 0)  # 0 = no byte or time limit, only the buffer count
+    q.set_property("max-size-time", 0)
+    return q
+
+
+def build_pipeline(
+    cfg: PipelineConfig,
+    probe: ProbeFn | None = None,
+    ingress_probe: ProbeFn | None = None,
+) -> Gst.Pipeline:
+    """Dựng pipeline hoàn chỉnh. `probe` gắn vào src pad của nvtracker.
+
+    `ingress_probe` (tuỳ chọn) gắn vào src pad của nvstreammux, TRƯỚC các queue: đếm khung
+    vào để so với số khung ra probe, từ đó biết queue leaky đã bỏ bao nhiêu.
+    """
     Gst.init(None)
 
     pipeline = Gst.Pipeline.new("mct-pipeline")
@@ -214,9 +257,26 @@ def build_pipeline(cfg: PipelineConfig, probe: ProbeFn | None = None) -> Gst.Pip
     for element in (pgie, tracker, sink):
         pipeline.add(element)
 
-    _link(streammux, pgie)
-    _link(pgie, tracker)
+    if cfg.queues.enabled:
+        queue_mux = _leaky_queue("queue-mux", cfg.queues)
+        queue_trk = _leaky_queue("queue-trk", cfg.queues)
+        pipeline.add(queue_mux)
+        pipeline.add(queue_trk)
+        _link(streammux, queue_mux)
+        _link(queue_mux, pgie)
+        _link(pgie, queue_trk)
+        _link(queue_trk, tracker)
+        log.info("queue leaky bật: max-size-buffers=%d", cfg.queues.max_size_buffers)
+    else:
+        _link(streammux, pgie)
+        _link(pgie, tracker)
     _link(tracker, sink)
+
+    if ingress_probe is not None:
+        mux_pad = streammux.get_static_pad("src")
+        if mux_pad is None:
+            raise PipelineError("nvstreammux không có src pad")
+        mux_pad.add_probe(Gst.PadProbeType.BUFFER, ingress_probe, None)
 
     if probe is not None:
         src_pad = tracker.get_static_pad("src")

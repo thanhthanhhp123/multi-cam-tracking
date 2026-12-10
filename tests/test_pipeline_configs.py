@@ -467,3 +467,11 @@ def test_streams_lab_chi_khac_streams_reid_o_nguon_va_sync(pipeline_dir: Path) -
     pgie = _read(pipeline_dir.parent.parent / lab["pgie"]["config_file"])
     assert pgie.getint("property", "batch-size") == len(lab["sources"])
     assert lab["pgie"]["config_file"] in PGIE_FAMILY_PATHS["yolo11"]
+
+
+def test_queues_mac_dinh_tat(repo_root: Path) -> None:
+    import yaml
+
+    raw = yaml.safe_load((repo_root / "configs/lab/streams_lab.yaml").read_text(encoding="utf8"))
+    assert raw["queues"]["enabled"] is False
+    assert raw["queues"]["max_size_buffers"] >= 1
