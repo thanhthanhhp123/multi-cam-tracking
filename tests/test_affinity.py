@@ -311,7 +311,9 @@ def test_cap_chua_hieu_chinh_thi_bo_qua_thanh_phan_hinh_hoc(rng):
         ground_mapper=_FakeGround(None),  # chưa hiệu chỉnh cặp này
     )
 
-    assert matrix.costs[0, 0] == pytest.approx(1.0 - float(track.similarity(vec, "max")))
+    # Both sides are ~0 and computed in float32: compare at float32 resolution, not 1e-12
+    # (an x86 CI runner gave 2.4e-7).
+    assert matrix.costs[0, 0] == pytest.approx(1.0 - float(track.similarity(vec, "max")), abs=1e-6)
 
 
 # --------------------------------------------------------------------------- #
@@ -514,8 +516,8 @@ def test_nhieu_dot_bien_da_co_median_theo_thoi_gian_lo_va_mean_lam_te_di(rng):
         config = AffinityConfig(ground_smooth=method, max_ground_dist_m=9.0)
         return (_ground_cost(noisy, track, config) - base) / 0.4
 
-    assert d_ground("none") == pytest.approx(0.0, abs=1e-9)
-    assert d_ground("median") == pytest.approx(0.0, abs=1e-9)
+    assert d_ground("none") == pytest.approx(0.0, abs=1e-6)  # float32
+    assert d_ground("median") == pytest.approx(0.0, abs=1e-6)  # float32
     assert d_ground("mean") > 0.5
 
 
