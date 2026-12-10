@@ -21,6 +21,7 @@ khi tiến trình chết (consumer chết). Không dùng GPU.
   sử. Sửa: `load_config` gọi `common.config.expand_env`; biến chưa đặt thì `StoreConfig` về mặc định
   thay vì tạo file `${...}`. Test ở `tests/test_store.py`. Ngoài Docker, các lần chấm trước đều truyền
   `--db` nên không bị ảnh hưởng.
+- **Báo cáo capstone:** thêm mục 4.1.7 "Robustness: weak hardware and process failure" (Bảng 16 ngưỡng tài nguyên T4, Bảng 17 engine chết trước/sau warm start); bảng tổng kết kiểm chứng thêm 2 dòng; rủi ro thêm 2 dòng; 3.1.8 cập nhật số test, CI, Docker; khuyến nghị thêm mục 6. Bảng cũ 16/17 → 18/19.
 - **Thí nghiệm engine chết** (`data/lab/fault/2026-12-10/`: `run_case.sh`, `score.sh`, log, DB, eval).
 
 ## Quyết định kỹ thuật

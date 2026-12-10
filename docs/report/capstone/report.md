@@ -399,7 +399,8 @@ The dashboard (FastAPI with WebSocket) shows the floor plane with the coverage p
 ### 3.1.8. Software quality and reproducibility
 
 - The code that must not need a GPU (`src/common`, `src/mct`, `src/dashboard`, `src/tools`, `eval`) is checked by an automatic test that fails if any of it imports `pyds`, `gi`, TensorRT or CUDA.
-- 947 tests pass (5 skipped) on Python 3.10, the version of the DeepStream 7.1 container; `ruff check` and `ruff format --check` are clean.
+- 965 tests pass (5 skipped) on Python 3.10, the version of the DeepStream 7.1 container; `ruff check` and `ruff format --check` are clean. GitHub Actions runs the tests, the linter and a Docker image build on every push.
+- The engine, dashboard and Redis are packaged with Docker Compose (restart on failure, health check on the dashboard). One command starts a demonstration that needs no GPU and no camera.
 - Every experiment is a deterministic replay of a recorded fixture, so the numbers in this report can be recomputed on a laptop. The tools are `tools.replay_metadata`, `eval.run_lab_eval` and `eval.eval_handover`.
 - A work log records every session: decisions, rejected options, and measurements with their configuration.
 
@@ -590,7 +591,40 @@ The three failures below are logged cases, with the engine cost of the wrong and
 
 Other non-overlapping failures in the held-out group: in s3_1 two people leave cam01 1.6 s apart and enter cam03 together at frame 1320, so P02 takes P01's ID and P01 receives another one (in all 3 runs); in s3_2 one cam02 to cam03 handover is merged with another person.
 
-### 4.1.7. Summary of verification
+### 4.1.7. Robustness: weak hardware and process failure
+
+**Weak hardware.** The pipeline was run on a Tesla T4, the cheapest data-centre GPU on the rental market (driver 560.35.03, DeepStream 7.1, same models, three 1080p streams of session s2_1). It reached about 108 FPS per stream with a per-frame p95 latency of 205 ms, the same as the RTX A4000. Resources were then taken away one at a time: VRAM with a CUDA allocation that holds memory, RAM with a locked allocation, and CPU with a quota (`cpulimit`) on the DeepStream process. Each case was run three times.
+
+| Resource left | Result | Exit code | Throughput / latency | Accuracy |
+|---|---|---|---|---|
+| VRAM 1200 MiB | runs (3/3) | 0 | 109.8 FPS/stream, p95 205 ms | HOTA 86.1, 27/27 |
+| VRAM 1000 MiB | fails (3/3): tracker Re-ID out of memory | 1 | – | – |
+| VRAM 600 MiB | hangs, GPU at 0%, no error (3/3) | 2 (watchdog) | – | – |
+| RAM 1 GB | runs (3/3) | 0 | 109.5 FPS/stream, p95 205 ms | HOTA 86.2, 27/27 |
+| RAM 512 MiB | killed by the operating system (3/3) | 137 | – | – |
+| CPU quota 1 core | runs (3/3) | 0 | 64.6 FPS/stream, p95 208 ms | HOTA 86.2, 27/27 |
+| CPU quota 0.5 core | runs, degraded (3/3) | 0 | 32.8 FPS/stream, p95 465 ms; time to ID > 1 s | HOTA 86.2, 27/27 |
+| VRAM 1200 MiB + RAM 1 GB + 2 cores | runs (3/3) | 0 | 108.8 FPS/stream, p95 206 ms | HOTA 86.1, 27/27 |
+
+: Table 16. Resource limits on a Tesla T4 (session s2_1, 3 streams, 3 runs per case).
+
+The system therefore needs about 1.2 GB of free VRAM, 1 GB of free RAM and one CPU core for three streams. Accuracy does not change in any case that runs. The silent hang at 600 MiB was the most dangerous failure, because the process neither progressed nor exited. A frame watchdog was added: the pipeline now exits with code 1 on a GStreamer error, 2 when no frame arrives within a time limit, and 3 when no frame ever reached the probe, so a supervisor can restart it. The CPU quota limited only the DeepStream process, not the association engine.
+
+**Overload.** When the association engine falls behind, an optional mode drops the *oldest* frames from the live path (lag measured with the Redis clock) while SQLite keeps every frame. With the engine pinned to about 5% of one core, per-frame p95 fell from 4.1 s to 0.25 s at a cost of about 8 HOTA. Leaky queues inside the GStreamer pipeline were also tried under real GPU contention (four competing TensorRT processes). They dropped no frame, because with file sources back-pressure slows the decoder instead of queuing frames, so they stay disabled. They were not tested with live RTSP sources.
+
+**Engine crash.** Frames are acknowledged in Redis only after the engine has taken them, so a crash loses no frame. The state held in memory (gallery, open tracklets) was lost, however, and everyone in view received a new Global ID after a restart. The engine now *warm-starts*. Because it is deterministic, on restart it replays from Redis every entry it had consumed since it first started on the database, with the ID counters reset to that point and without re-publishing. The engine was killed with SIGKILL at 25%, 50% and 75% of session s2_1 and restarted immediately:
+
+| Case | HOTA | IDF1 | Global IDs | Handover |
+|---|---|---|---|---|
+| No crash | 86.11 | 97.72 | 3 | 9/9 |
+| Crash, before warm start (25 / 50 / 75%) | 66.2 / 62.4 / 66.3 | 66.7 / 59.3 / 69.1 | 6 | 7/9, 8/9, 9/9 |
+| Crash, with warm start (25 / 50 / 75%) | 86.11 | 97.72 | 3 | 9/9 |
+
+: Table 17. Engine killed during session s2_1 (real-pipeline fixture, one run per crash point).
+
+With warm start, the database is identical row for row to the uninterrupted run, and the replay takes under one second. The limit is the Redis stream length: the replay needs the history since the engine first started (about 22 minutes for three streams at the default length). A longer continuous deployment would need periodic checkpoints. Camera disconnection and a Redis crash were not tested.
+
+### 4.1.8. Summary of verification
 
 | Requirement | Result | Verdict |
 |---|---|---|
@@ -600,8 +634,10 @@ Other non-overlapping failures in the held-out group: in s3_1 two people leave c
 | Time to Global ID p95 < 1 s | 679 ms (data time), 888 ms (real clock) | met; 1003 ms including start-up on one subset |
 | Pretrained models, no test-data training | no fine-tuning | met |
 | Overlapping and non-overlapping pairs | 94% / 80% (selection), 54% / 33% (held-out) | met in sparse scenes; weak in crowds |
+| Runs on modest hardware | T4: 108 FPS/stream; needs ~1.2 GB VRAM, 1 GB RAM, 1 core | met |
+| Recovers from an engine crash | no frame lost; identical output after warm start | met (within stream history) |
 
-: Table 16. Verification summary.
+: Table 18. Verification summary.
 
 ## 4.2. Evaluation - Cost/Benefit Analysis/Risk Review
 
@@ -635,8 +671,10 @@ Other non-overlapping failures in the held-out group: in s3_1 two people leave c
 | Privacy breach | Low | High | Data stays local and git-ignored; blur faces before publishing |
 | Overfitting to the lab people | Medium | Over-optimistic result | Leave-one-session-out; no learned appearance; held-out group |
 | Silent configuration failure in DeepStream | Medium | No usable data without an error | Refutable experiments; config tests (`tests/test_pipeline_configs.py`) |
+| GPU memory exhausted, pipeline hangs | Low on a dedicated GPU | Tracking stops without an error | Frame watchdog exits with a non-zero code; keep ≥ 1.2 GB VRAM free (Table 16) |
+| Engine process crashes | Low | Identities split after restart | Ack after processing; warm start from the Redis stream (Table 17) |
 
-: Table 17. Risk review.
+: Table 19. Risk review.
 
 ## 4.3. Recommendation
 
@@ -645,6 +683,7 @@ Other non-overlapping failures in the held-out group: in s3_1 two people leave c
 3. Handle simultaneous entries and same-colour clothing, for example by delaying the decision when two candidates are close in cost, or by adding a second cue such as height or gait.
 4. Measure the cam02–cam03 window and re-measure wall-clock latency on the GPU with the final configuration.
 5. Optionally port the pipeline to an edge device (Jetson) and test four live streams.
+6. Test camera disconnection and live RTSP sources under GPU overload; add periodic engine checkpoints for deployments longer than the Redis stream history.
 
 # 5. REFLECTION
 
