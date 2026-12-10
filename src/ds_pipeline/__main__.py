@@ -13,8 +13,10 @@ Không --publish: chỉ in message ra console (đúng mục tiêu M1, CLAUDE.md 
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 import sys
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -30,6 +32,7 @@ from common.logging import get_logger  # noqa: E402
 from common.schema import FrameMessage  # noqa: E402
 from ds_pipeline.builder import build_pipeline, load_pipeline_config  # noqa: E402
 from ds_pipeline.probes import CameraGeometry, make_ingress_counter, make_probe  # noqa: E402
+from ds_pipeline.watchdog import EXIT_STALLED, FrameWatchdog  # noqa: E402
 
 log = get_logger(__name__)
 
@@ -138,6 +141,13 @@ def _redis_sink() -> tuple[Callable[[FrameMessage], None], Any]:
     return publisher.publish, publisher
 
 
+def _hard_exit_stalled() -> None:
+    log.error("watchdog: pipeline did not stop within 30 s — exiting with code %d", EXIT_STALLED)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(EXIT_STALLED)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -150,6 +160,18 @@ def main(argv: list[str] | None = None) -> int:
         "--stats",
         action="store_true",
         help="không in từng frame, chỉ báo cáo throughput lúc kết thúc (dùng khi đo FPS)",
+    )
+    parser.add_argument(
+        "--startup-timeout-s",
+        type=float,
+        default=900.0,
+        help="thoát mã 2 nếu chưa có frame nào qua probe sau N giây (gồm build engine); 0 = tắt",
+    )
+    parser.add_argument(
+        "--stall-timeout-s",
+        type=float,
+        default=60.0,
+        help="thoát mã 2 nếu đã có frame nhưng rồi N giây không có frame mới; 0 = tắt",
     )
     args = parser.parse_args(argv)
 
@@ -170,6 +192,15 @@ def main(argv: list[str] | None = None) -> int:
         # chi phí suy luận và sẽ trở thành thứ đang đo.
         stats = _StatsSink(sink if args.publish else None)
         sink = stats
+
+    # Watchdog: pipeline can hang silently (GPU 0%, no GStreamer error) when VRAM is
+    # nearly exhausted; without this the process would never exit, or exit 0.
+    watchdog = FrameWatchdog(args.startup_timeout_s, args.stall_timeout_s)
+    inner_sink = sink
+
+    def sink(msg: FrameMessage) -> None:
+        watchdog.tick()
+        inner_sink(msg)
 
     geometries = {
         index: CameraGeometry(
@@ -200,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     loop = GLib.MainLoop()
     bus = pipeline.get_bus()
     bus.add_signal_watch()
+    state = {"gst_error": False, "stalled": False}
 
     def on_message(_bus, message) -> None:
         t = message.type
@@ -209,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
         elif t == Gst.MessageType.ERROR:
             err, debug = message.parse_error()
             log.error("lỗi GStreamer: %s (%s)", err, debug)
+            state["gst_error"] = True
             loop.quit()
 
     bus.connect("message", on_message)
@@ -218,6 +251,22 @@ def main(argv: list[str] | None = None) -> int:
         pipeline.send_event(Gst.Event.new_eos())
 
     signal.signal(signal.SIGINT, on_sigint)
+
+    def check_watchdog() -> bool:
+        reason = watchdog.stalled_reason()
+        if reason is None:
+            return True
+        log.error("watchdog: %s — dừng pipeline", reason)
+        state["stalled"] = True
+        # A stuck GPU element also blocks set_state(NULL) below (measured on a T4 with
+        # 600 MiB free VRAM): hard-exit if the clean shutdown has not finished in time.
+        hard_exit = threading.Timer(30.0, _hard_exit_stalled)
+        hard_exit.daemon = True
+        hard_exit.start()
+        loop.quit()
+        return False
+
+    GLib.timeout_add_seconds(5, check_watchdog)
 
     log.info("bắt đầu chạy pipeline (%d nguồn)", len(cfg.sources))
     pipeline.set_state(Gst.State.PLAYING)
@@ -232,7 +281,10 @@ def main(argv: list[str] | None = None) -> int:
         if publisher is not None:
             publisher.close()
 
-    return 0
+    code = watchdog.exit_code(state["gst_error"], state["stalled"])
+    if code:
+        log.error("pipeline kết thúc KHÔNG thành công (mã %d, %d frame)", code, watchdog.frames)
+    return code
 
 
 if __name__ == "__main__":
