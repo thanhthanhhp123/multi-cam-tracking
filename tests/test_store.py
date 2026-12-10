@@ -144,3 +144,15 @@ def test_next_ids_nhay_qua_cac_id_da_dung(tmp_path):
         st.record(_assign(_tracklet("cam01", 1, tracklet_id=4, start_ms=1_000), 9))
         st.flush()
         assert st.next_ids() == (5, 10)
+
+
+def test_db_path_env_expanded_or_default(tmp_path, monkeypatch):
+    from mct.__main__ import load_config
+    from mct.store import StoreConfig
+
+    cfg = tmp_path / "mct.yaml"
+    cfg.write_text("store:\n  db_path: ${MCT_DB_PATH}\n", encoding="utf-8")
+    monkeypatch.setenv("MCT_DB_PATH", "/data/x.sqlite3")
+    assert StoreConfig.from_mapping(load_config(cfg)).db_path == "/data/x.sqlite3"
+    monkeypatch.delenv("MCT_DB_PATH")
+    assert StoreConfig.from_mapping({"store": {"db_path": "${MCT_DB_PATH}"}}).db_path == "mct.db"

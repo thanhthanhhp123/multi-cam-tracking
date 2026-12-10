@@ -99,8 +99,12 @@ class StoreConfig:
     def from_mapping(cls, data: dict[str, Any]) -> StoreConfig:
         store = dict(data.get("store", data) or {})
         defaults = cls()
+        db_path = str(store.get("db_path", defaults.db_path))
+        if "${" in db_path:
+            # Unset environment variable (e.g. MCT_DB_PATH): never create a file named "${...}".
+            db_path = defaults.db_path
         return cls(
-            db_path=str(store.get("db_path", defaults.db_path)),
+            db_path=db_path,
             batch_size=int(store.get("batch_size", defaults.batch_size)),
             flush_interval_ms=int(store.get("flush_interval_ms", defaults.flush_interval_ms)),
         )

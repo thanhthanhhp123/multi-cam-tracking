@@ -61,6 +61,12 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
     return _expand(data)
 
 
+def expand_env(node: Any) -> Any:
+    """Expand ${VAR} in every string of a parsed YAML tree (loads .env first)."""
+    _ensure_env_loaded()
+    return _expand(node)
+
+
 def _expand(node: Any) -> Any:
     if isinstance(node, dict):
         return {k: _expand(v) for k, v in node.items()}

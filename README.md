@@ -258,7 +258,16 @@ sources, even under real GPU contention; they stay off.
 ## Demo
 
 The clip above is the real dashboard driven by the association engine on replayed metadata —
-no GPU, no cameras. Reproduce it in three shells:
+no GPU, no cameras. **One command** (Docker only):
+
+```bash
+docker compose -f docker/compose.yml -f docker/compose.demo.yml up -d --build   # or: make demo
+# -> http://localhost:8000
+```
+
+This starts Redis, the engine, the dashboard and a replayer that loops a synthetic 2-camera
+scene. Every service restarts on crash (`restart: unless-stopped`), and the dashboard has a
+health check (`/health`). Without Docker, the same thing in three shells:
 
 ```bash
 docker compose -f docker/compose.yml up -d redis

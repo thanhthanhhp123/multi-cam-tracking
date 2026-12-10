@@ -5,6 +5,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: mct-redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
     # Không cần persistence sang đĩa: stream chỉ là bộ đệm, fixture mới là thứ cần giữ lâu.
@@ -20,6 +21,8 @@ services:
       context: ..
       dockerfile: docker/engine.Dockerfile
     container_name: mct-engine
+    # Crash -> restart; unread and unacknowledged frames stay in the consumer group.
+    restart: unless-stopped
     depends_on:
       redis:
         condition: service_healthy
@@ -36,6 +39,7 @@ services:
       context: ..
       dockerfile: docker/engine.Dockerfile
     container_name: mct-dashboard
+    restart: unless-stopped
     depends_on:
       redis:
         condition: service_healthy
@@ -49,6 +53,14 @@ services:
       # Chỉ-đọc: engine mới là bên ghi SQLite (mct/store.py).
       - mct-data:/data:ro
     command: uvicorn dashboard.app:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      # python:3.10-slim has no curl. /health reports "degraded" (HTTP 200) when Redis is down;
+      # this only checks that the web process answers.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   # Ổ dùng chung giữa engine (ghi) và dashboard (đọc). Không bind-mount ra host vì

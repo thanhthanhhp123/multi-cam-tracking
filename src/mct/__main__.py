@@ -50,6 +50,9 @@ from typing import Any
 
 import yaml
 
+# Đổi tên khi nhập: trong file này `now_ms` đã là TÊN THAM SỐ mang mốc thời gian của
+# DỮ LIỆU (`ts_ms` trong message), còn đây là đồng hồ tường của máy đang chạy engine.
+from common.config import expand_env
 from common.latency import (
     T0_CAPTURE,
     T0_FIRST,
@@ -62,9 +65,6 @@ from common.latency import (
     latency_log_path,
     t0_source_from,
 )
-
-# Đổi tên khi nhập: trong file này `now_ms` đã là TÊN THAM SỐ mang mốc thời gian của
-# DỮ LIỆU (`ts_ms` trong message), còn đây là đồng hồ tường của máy đang chạy engine.
 from common.latency import now_ms as wall_clock_ms
 from common.logging import get_logger
 from common.schema import FrameMessage, GlobalUpdate, read_jsonl
@@ -411,7 +411,9 @@ class Engine:
 def load_config(path: Path | None) -> dict[str, Any]:
     if path is None:
         return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    # configs/mct.yaml has `db_path: ${MCT_DB_PATH}`; without expansion SQLite was written to a
+    # file literally named "${MCT_DB_PATH}" and the dashboard never saw it.
+    return expand_env(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
 
 
 def build_engine(

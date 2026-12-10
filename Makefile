@@ -1,4 +1,4 @@
-.PHONY: help dev test lint fmt up down replay record fixture wildtrack-annotations \
+.PHONY: help dev test lint fmt up down demo replay record fixture wildtrack-annotations \
         wildtrack-fixture wildtrack-homography engine engine-fixture dashboard compare eval \
         wildtrack-video wildtrack-ds-gt engine-latency latency-report \
         lab-check lab-homography lab-gt lab-transit lab-eval \
@@ -43,6 +43,9 @@ up:  ## Bật Redis (+ engine, dashboard khi đã có)
 
 down:  ## Tắt các service
 	$(COMPOSE) down
+
+demo:  ## Demo một lệnh, không GPU/camera: replay tổng hợp + engine + dashboard (http://localhost:8000)
+	$(COMPOSE) -f docker/compose.demo.yml up -d --build
 
 fixture:  ## Sinh lại fixture tổng hợp 2 camera
 	$(PY) -m tools.make_synthetic_fixture --out $(FIXTURE)

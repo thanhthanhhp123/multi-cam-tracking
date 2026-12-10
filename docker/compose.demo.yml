@@ -1,0 +1,35 @@
+# One-command demo, no GPU and no camera: a synthetic 2-camera scene replayed into Redis in a
+# loop, the real association engine, and the dashboard.
+#
+#   docker compose -f docker/compose.yml -f docker/compose.demo.yml up --build
+#   # -> http://localhost:8000
+#
+# The ground-plane calibration under configs/demo/synthetic_homography/ belongs to the
+# synthetic scene, not to real cameras.
+
+services:
+  mct-engine:
+    command: >
+      python -m mct --config configs/mct.yaml --publish
+      --homography-dir configs/demo/synthetic_homography
+
+  dashboard:
+    environment:
+      MCT_HOMOGRAPHY_DIR: configs/demo/synthetic_homography
+
+  replay:
+    build:
+      context: ..
+      dockerfile: docker/engine.Dockerfile
+    container_name: mct-replay
+    depends_on:
+      redis:
+        condition: service_healthy
+      mct-engine:
+        condition: service_started
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    restart: unless-stopped
+    command: >
+      sh -c "python -m tools.make_synthetic_fixture --out /tmp/two_cam_walk.jsonl &&
+             python -m tools.replay_metadata --fixture /tmp/two_cam_walk.jsonl --loops 0"
