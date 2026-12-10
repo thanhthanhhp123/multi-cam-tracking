@@ -18,10 +18,16 @@ def test_summarize_va_dong_bang():
     assert "75.0%" in tt.format_row("on", stats)
 
 
-def test_phat_lai_fixture_that():
+def test_phat_lai_fixture_that(tmp_path: Path):
+    # Generated, not read from tests/fixtures/: *.jsonl there is gitignored, so a clean clone
+    # (CI) does not have it.
+    from tools.make_synthetic_fixture import main as make_fixture
+
+    fixture = tmp_path / "two_cam_walk.jsonl"
+    assert make_fixture(["--out", str(fixture)]) == 0
     values = tt.collect_time_to_id(
         load_config(Path("configs/mct.yaml")),
-        [Path("tests/fixtures/two_cam_walk.jsonl")],
+        [fixture],
         topology=Path("configs/cameras/topology.yaml"),
         homography_dir=None,
     )

@@ -1,0 +1,31 @@
+# CPU-only CI: tests (GPU-marked ones are skipped), lint, and the engine/dashboard image.
+# src/ds_pipeline needs DeepStream + an NVIDIA GPU and is not exercised here (CLAUDE.md §2).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"  # same as the DeepStream 7.x container
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests eval
+      - run: ruff format --check src tests eval
+      - run: pytest -q
+        env:
+          PYTHONPATH: src
+
+  docker:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/engine.Dockerfile -t mct-engine:ci .
+      - name: Image imports the engine and dashboard
+        run: docker run --rm mct-engine:ci python -c "import mct.__main__, dashboard.app"

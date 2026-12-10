@@ -6,7 +6,7 @@
   <img alt="TensorRT 10" src="https://img.shields.io/badge/TensorRT-10-76B900?logo=nvidia&logoColor=white">
   <img alt="Redis Streams" src="https://img.shields.io/badge/Redis-Streams-DC382D?logo=redis&logoColor=white">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-WebSocket-009688?logo=fastapi&logoColor=white">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-960%2B%20passing-brightgreen">
+  <a href="https://github.com/thanhthanhhp123/multi-cam-tracking/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/thanhthanhhp123/multi-cam-tracking/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 **MTMCT** (Multi-Target Multi-Camera Tracking): follow people across 3–4 IP cameras and assign a
