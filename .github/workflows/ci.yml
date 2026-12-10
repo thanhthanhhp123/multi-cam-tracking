@@ -18,7 +18,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check src tests eval
       - run: ruff format --check src tests eval
-      - run: pytest -q
+      - run: python -m pytest -q  # -m adds the repo root to sys.path (eval/ is imported)
         env:
           PYTHONPATH: src
 
